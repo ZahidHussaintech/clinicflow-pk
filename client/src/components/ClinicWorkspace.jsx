@@ -104,7 +104,15 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
   const [adminClinics, setAdminClinics] = useState([]);
   const [adminResetPasswords, setAdminResetPasswords] = useState({});
 
-  // Counter Token Form
+  // Counter Token Form (supports multi-patient & multi-day medicine fee calculation)
+  const [patientCount, setPatientCount] = useState(1);
+  const [medDays, setMedDays] = useState(1);
+  const applyFeeMultiplier = (nextPatients, nextDays) => {
+    const baseFee = clinic?.defaultFeeRs ?? 400;
+    const p = Math.max(1, Number(nextPatients) || 1);
+    const d = Math.max(1, Number(nextDays) || 1);
+    setTokenForm((prev) => ({ ...prev, consultationFeeRs: baseFee * p * d }));
+  };
   const [tokenForm, setTokenForm] = useState({
     patientName: '',
     patientPhone: '',
@@ -248,6 +256,8 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
       status: 'Waiting',
     };
 
+    setPatientCount(1);
+    setMedDays(1);
     // Instant 0ms UI update & form reset
     setTokens((prev) => [...prev, optimisticToken]);
     setPrintToken(optimisticToken);
@@ -644,6 +654,57 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
                         {c}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 mb-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Patients on Token
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[1, 2, 3].map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => {
+                            setPatientCount(num);
+                            applyFeeMultiplier(num, medDays);
+                          }}
+                          className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                            patientCount === num
+                              ? "bg-teal-700 text-white border-teal-700"
+                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100"
+                          }`}
+                        >
+                          {num} {num === 1 ? "Person" : "People"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Medicine Duration
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[1, 2, 3].map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => {
+                            setMedDays(days);
+                            applyFeeMultiplier(patientCount, days);
+                          }}
+                          className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                            medDays === days
+                              ? "bg-teal-700 text-white border-teal-700"
+                              : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100"
+                          }`}
+                        >
+                          {days} {days === 1 ? "Day" : "Days"}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1589,7 +1650,7 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
 
       {/* Bottom Mobile Thumb Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5">
-        <div className={`max-w-lg mx-auto grid ${isSuperAdmin ? "grid-cols-5" : "grid-cols-4"} gap-1`}>
+        <div className={`max-w-lg mx-auto grid ${isSuperAdmin ? "grid-cols-6" : "grid-cols-5"} gap-1`}>
           <button
             onClick={() => setTab('counter')}
             className={`py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
