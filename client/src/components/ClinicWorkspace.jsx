@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
   ShieldCheck,
+  BarChart3,
 } from 'lucide-react';
 import API from '../api';
 
@@ -81,6 +82,9 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
   const [tab, setTab] = useState('counter');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [loading, setLoading] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState('month');
+  const [reportData, setReportData] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
   const [selectedDate, setSelectedDate] = useState("");
   const [copiedBookingLink, setCopiedBookingLink] = useState(false);
 
@@ -151,7 +155,24 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     refreshAll();
-    return () => {
+  
+  const loadReports = async (period = reportPeriod) => {
+    setReportLoading(true);
+    try {
+      const { data } = await API.get(`/clinic/reports?period=${period}`);
+      setReportData(data);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'reports') loadReports(reportPeriod);
+  }, [tab, reportPeriod]);
+
+  return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -1252,6 +1273,110 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
           </div>
         )}
 
+        
+        {/* TAB: SALES & PATIENT REPORTS */}
+        {tab === 'reports' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                { key: 'today', label: 'Today', data: reportData?.kpis?.today },
+                { key: 'yesterday', label: 'Yesterday', data: reportData?.kpis?.yesterday },
+                { key: 'week', label: 'Last 7 Days', data: reportData?.kpis?.week },
+                { key: 'month', label: 'This Month', data: reportData?.kpis?.month },
+                { key: 'year', label: 'This Year', data: reportData?.kpis?.year },
+              ].map((card) => (
+                <div key={card.key} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">{card.label}</div>
+                  <div className="text-xl font-black text-teal-800 mt-1 tabular-nums">
+                    Rs. {(card.data?.totalRs || 0).toLocaleString()}
+                  </div>
+                  <div className="text-xs font-semibold text-slate-600 mt-1">
+                    {card.data?.patients || 0} Patients • OPD Rs. {(card.data?.opdRs || 0).toLocaleString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">Sales & Patient Reports</h3>
+                  <p className="text-xs text-slate-500">Click "View Tokens" on any date to inspect full patient & receipt records</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: 'week', label: 'Weekly (7D)' },
+                    { id: 'month', label: 'Monthly' },
+                    { id: 'year', label: 'Yearly' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setReportPeriod(f.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                        reportPeriod === f.id ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {reportLoading ? (
+                <div className="py-8 text-center text-xs font-semibold text-slate-500">Loading clinic reports...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-slate-500 uppercase">
+                      <tr>
+                        <th className="py-2.5">Date</th>
+                        <th className="py-2.5">Patients</th>
+                        <th className="py-2.5">OPD Fee</th>
+                        <th className="py-2.5">Inj / Drip</th>
+                        <th className="py-2.5 text-right">Total Sale</th>
+                        <th className="py-2.5 text-right">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {(reportData?.breakdown || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-500">
+                            No patient or sales records found for this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        reportData.breakdown.map((row) => (
+                          <tr key={row.dateKey} className="hover:bg-slate-50">
+                            <td className="py-2.5 font-bold text-slate-900">{row.dateKey}</td>
+                            <td className="py-2.5 font-semibold">{row.patients} ({row.completed} done)</td>
+                            <td className="py-2.5">Rs. {row.opdRs.toLocaleString()}</td>
+                            <td className="py-2.5">Rs. {row.procRs.toLocaleString()}</td>
+                            <td className="py-2.5 text-right font-extrabold text-teal-700">
+                              Rs. {row.totalRs.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <button
+                                onClick={() => {
+                                  setSelectedDate(row.dateKey);
+                                  setTab('closing');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 font-bold hover:bg-teal-100 cursor-pointer"
+                              >
+                                View Tokens
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* TAB 4: DISPENSARY STOCK & DELETE CARD OPTION */}
         {tab === 'stock' && (
           <div className="space-y-6">
@@ -1493,6 +1618,17 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
             <Wallet className="w-4 h-4" />
             <span>Cash Closing</span>
           </button>
+
+          <button
+            onClick={() => setTab('reports')}
+            className={`py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
+              tab === 'reports' ? 'bg-teal-50 text-teal-800' : 'text-slate-500'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Reports</span>
+          </button>
+
 
           <button
             onClick={() => setTab('stock')}

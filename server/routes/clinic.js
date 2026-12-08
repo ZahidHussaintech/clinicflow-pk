@@ -249,4 +249,71 @@ router.delete('/dispensary/:id', requireClinicAuth, async (req, res) => {
   }
 });
 
+
+router.get('/reports', requireClinicAuth, async (req, res) => {
+  try {
+    const period = req.query.period || 'month'; // yesterday | week | month | year
+    const nowPKT = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    const todayStr = nowPKT.toISOString().slice(0, 10);
+    const yesterdayStr = new Date(nowPKT.getTime() - 86400000).toISOString().slice(0, 10);
+    const weekStartStr = new Date(nowPKT.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+    const monthPrefix = todayStr.slice(0, 7); // YYYY-MM
+    const yearPrefix = todayStr.slice(0, 4);  // YYYY
+
+    const mongoose = (await import('mongoose')).default;
+    const clinicObjId = new mongoose.Types.ObjectId(req.clinicId);
+
+    // Fast server-side daily grouping using { clinicId: 1, dateKey: 1 } index
+    const dailyGroups = await PatientToken.aggregate([
+      { $match: { clinicId: clinicObjId, dateKey: { $regex: `^${yearPrefix}` } } },
+      {
+        $group: {
+          _id: '$dateKey',
+          patients: { $sum: 1 },
+          completed: { $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] } },
+          opdRs: { $sum: { $ifNull: ['$consultationFeeRs', 0] } },
+          procRs: { $sum: { $ifNull: ['$procedureFeeRs', 0] } },
+        },
+      },
+      { $sort: { _id: -1 } },
+    ]);
+
+    const sumRange = (filterFn) =>
+      dailyGroups.filter(filterFn).reduce(
+        (acc, d) => ({
+          patients: acc.patients + d.patients,
+          opdRs: acc.opdRs + d.opdRs,
+          procRs: acc.procRs + d.procRs,
+          totalRs: acc.totalRs + d.opdRs + d.procRs,
+        }),
+        { patients: 0, opdRs: 0, procRs: 0, totalRs: 0 }
+      );
+
+    const kpis = {
+      today: sumRange((d) => d._id === todayStr),
+      yesterday: sumRange((d) => d._id === yesterdayStr),
+      week: sumRange((d) => d._id >= weekStartStr && d._id <= todayStr),
+      month: sumRange((d) => d._id.startsWith(monthPrefix)),
+      year: sumRange((d) => d._id.startsWith(yearPrefix)),
+    };
+
+    let breakdown = dailyGroups.map((d) => ({
+      dateKey: d._id,
+      patients: d.patients,
+      completed: d.completed,
+      opdRs: d.opdRs,
+      procRs: d.procRs,
+      totalRs: d.opdRs + d.procRs,
+    }));
+
+    if (period === 'yesterday') breakdown = breakdown.filter((d) => d.dateKey === yesterdayStr);
+    else if (period === 'week') breakdown = breakdown.filter((d) => d.dateKey >= weekStartStr);
+    else if (period === 'month') breakdown = breakdown.filter((d) => d.dateKey.startsWith(monthPrefix));
+
+    res.json({ todayStr, yesterdayStr, kpis, breakdown });
+  } catch (err) {
+    res.status(500).json({ message: 'Unable to load clinic reports.', error: err.message });
+  }
+});
+
 export default router;
