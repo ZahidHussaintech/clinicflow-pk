@@ -156,22 +156,6 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
     window.addEventListener('offline', handleOffline);
     refreshAll();
   
-  const loadReports = async (period = reportPeriod) => {
-    setReportLoading(true);
-    try {
-      const { data } = await API.get(`/clinic/reports?period=${period}`);
-      setReportData(data);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setReportLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (tab === 'reports') loadReports(reportPeriod);
-  }, [tab, reportPeriod]);
-
   return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
@@ -512,6 +496,23 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
     }
   };
   const activePatientToken = tokens.find((t) => t._id === selectedTokenId) || null;
+
+  const loadReports = async (period = reportPeriod) => {
+    setReportLoading(true);
+    try {
+      const { data } = await API.get(`/clinic/reports?period=${period}`);
+      setReportData(data);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'reports') loadReports(reportPeriod);
+  }, [tab, reportPeriod]);
+
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 pb-24">
