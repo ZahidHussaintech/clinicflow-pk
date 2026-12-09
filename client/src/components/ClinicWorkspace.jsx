@@ -143,6 +143,8 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
 
   const [savingRx, setSavingRx] = useState(false);
   const [rxSavedSuccess, setRxSavedSuccess] = useState(false);
+  const [autoSyncRxFee, setAutoSyncRxFee] = useState(true);
+  const [rxFeeRs, setRxFeeRs] = useState(clinic?.defaultFeeRs ?? 400);
 
   // Dispensary Add Form
   const [newStock, setNewStock] = useState({
@@ -319,6 +321,7 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
     });
     const parsedRows = (tok.prescription || []).map((line, idx) => parseRxLineToRow(line, idx));
     setRxRows(parsedRows);
+    setRxFeeRs(tok.consultationFeeRs ?? (clinic?.defaultFeeRs ?? 400));
     setHistoryPhone(tok.patientPhone);
     try {
       const { data } = await API.get(`/clinic/history/${tok.patientPhone}`);
@@ -374,8 +377,20 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
     setRxSavedSuccess(false);
   };
 
+
+  const syncDoctorFeeWithRows = (rows, shouldSync = autoSyncRxFee) => {
+    if (!shouldSync || !rows || rows.length === 0) return;
+    const maxDays = Math.max(1, ...rows.map((r) => Number(r.days) || 1));
+    const baseFee = clinic?.defaultFeeRs ?? 400;
+    setRxFeeRs(baseFee * maxDays);
+  };
+
   const updateRxRow = (uid, patch) => {
-    setRxRows((prev) => prev.map((r) => (r.uid === uid ? { ...r, ...patch } : r)));
+    setRxRows((prev) => {
+      const next = prev.map((r) => (r.uid === uid ? { ...r, ...patch } : r));
+      if (patch.days !== undefined) syncDoctorFeeWithRows(next);
+      return next;
+    });
     setRxSavedSuccess(false);
   };
 
@@ -397,8 +412,12 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
         .filter((r) => Boolean(r.stockItemId))
         .map((r) => r.stockItemId);
 
+      const maxDays = rxRows.length > 0 ? Math.max(1, ...rxRows.map((r) => Number(r.days) || 1)) : 1;
+      const finalFee = Number(rxFeeRs) >= 0 ? Number(rxFeeRs) : 0;
       const { data: updatedToken } = await API.put(`/clinic/tokens/${selectedTokenId}`, {
         status: 'Completed',
+        followUpDays: maxDays,
+        consultationFeeRs: finalFee,
         vitals: {
           bp: vitalsAndDx.bp,
           temp: vitalsAndDx.temp,
@@ -409,6 +428,8 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
         prescription: formattedPrescription,
         dispensedItemIds,
       });
+      setTokens((prev) => prev.map((t) => (t._id === updatedToken._id ? updatedToken : t)));
+      if (typeof refreshAll === "function") refreshAll();
 
       setTokens((prev) =>
         prev.map((t) => (t._id === selectedTokenId ? updatedToken : t))
@@ -1138,6 +1159,38 @@ export default function ClinicWorkspace({ clinic, onLogout }) {
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Auto-Update Consultation Fee by Medicine Days */}
+              <div className="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-extrabold text-teal-950">
+                    Prescription Fee &amp; Medicine Days ({Math.max(1, ...rxRows.map((r) => Number(r.days) || 1))} {Math.max(1, ...rxRows.map((r) => Number(r.days) || 1)) === 1 ? "Day" : "Days"})
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoSyncRxFee}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAutoSyncRxFee(checked);
+                        if (checked) syncDoctorFeeWithRows(rxRows, true);
+                      }}
+                      className="rounded border-teal-400 text-teal-700 focus:ring-teal-600"
+                    />
+                    Auto-increase fee when medicine days change (Base Rs. {clinic?.defaultFeeRs ?? 400}/day)
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-700">Fee Rs.</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={rxFeeRs}
+                    onChange={(e) => setRxFeeRs(Number(e.target.value))}
+                    className="w-28 h-10 px-3 rounded-xl bg-white border border-teal-300 text-sm font-black text-teal-900 tabular-nums"
+                  />
+                </div>
               </div>
 
               {/* Saved Confirmation Banner */}
